@@ -1,0 +1,1538 @@
+```html
+<!DOCTYPE html>
+<html lang="pl" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>GameScanner — AI Skaner Gier PWA</title>
+
+    <!-- Tagi meta dla PWA na Androidzie i iOS -->
+    <meta name="theme-color" content="#0b0f19">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="GameScanner">
+    <meta name="description" content="Zrób zdjęcie okładki gry lub wpisz tytuł, aby natychmiast poznać oceny, opis, czas przejścia i wygenerować okładkę AI.">
+
+    <!-- Dynamiczny manifest PWA podpinany przez JS (Blob URL) -->
+    <link id="pwa-manifest" rel="manifest" href="">
+
+    <!-- Font Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    },
+                    colors: {
+                        surface: {
+                            950: '#0b0f19',
+                            900: '#111827',
+                            800: '#1a2234',
+                            700: '#243047',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0b0f19;
+            color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+        }
+
+        .pb-safe {
+            padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+        }
+
+        .bottom-nav-safe {
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
+
+        @keyframes scanLine {
+            0% { transform: translateY(0%); opacity: 0.2; }
+            50% { opacity: 1; }
+            100% { transform: translateY(200%); opacity: 0.2; }
+        }
+
+        .animate-scan {
+            animation: scanLine 1.8s ease-in-out infinite;
+        }
+
+        @keyframes shimmerMove {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+        }
+
+        .cover-shimmer {
+            background: linear-gradient(110deg, #1a2234 8%, #2b3854 22%, #1a2234 38%);
+            background-size: 200% 100%;
+            animation: shimmerMove 1.6s linear infinite;
+        }
+
+        @keyframes fadeSlideUp {
+            from { opacity: 0; transform: translateY(12px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .animate-enter {
+            animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col bg-surface-950 text-slate-100 selection:bg-violet-500/30">
+
+    <!-- ========================================================= -->
+    <!-- GÓRNY PASEK NAWIGACJI (HEADER)                            -->
+    <!-- ========================================================= -->
+    <header class="sticky top-0 z-30 bg-surface-950/85 backdrop-blur-lg border-b border-slate-800/80">
+        <div class="max-w-lg mx-auto px-4 h-16 flex items-center justify-between">
+            <!-- Logo i nazwa -->
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-emerald-500 flex items-center justify-center shadow-lg shadow-violet-600/20">
+                    <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 10h.01M18 12h.01M6 11h4M8 9v4M5.5 6.5h13a3 3 0 012.95 3.53l-.92 5.5A3 3 0 0117.57 18a2.5 2.5 0 01-2.08-1.11l-.99-1.49a1 1 0 00-.83-.45h-3.34a1 1 0 00-.83.45l-.99 1.49A2.5 2.5 0 016.43 18a3 3 0 01-2.96-2.47l-.92-5.5A3 3 0 015.5 6.5z"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-lg font-extrabold tracking-tight leading-none bg-gradient-to-r from-white to-slate-300 bg-clip-text text-transparent">
+                            GameScanner
+                        </h1>
+                        <span id="demo-badge" class="hidden px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold uppercase">
+                            Demo
+                        </span>
+                    </div>
+                    <span class="text-[11px] font-medium text-emerald-400 tracking-wide">AI Skaner + Okładki</span>
+                </div>
+            </div>
+
+            <!-- Przyciski akcji -->
+            <div class="flex items-center gap-2">
+                <!-- Instalacja PWA -->
+                <button id="btn-install-pwa" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition active:scale-95">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                    Zainstaluj
+                </button>
+
+                <!-- Pomoc PWA -->
+                <button id="btn-pwa-help" aria-label="Jak zainstalować na Androidzie" class="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700/70 text-slate-300 transition active:scale-95">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+                    </svg>
+                </button>
+
+                <!-- Ustawienia -->
+                <button id="btn-open-settings" aria-label="Ustawienia" class="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700/70 text-slate-300 transition active:scale-95">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Rozwijana instrukcja instalacji PWA na Androidzie -->
+        <div id="pwa-help-panel" class="hidden border-t border-slate-800 bg-surface-900/95">
+            <div class="max-w-lg mx-auto px-4 py-3.5 text-xs text-slate-300 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-white flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        Instalacja na Androidzie (Chrome)
+                    </span>
+                    <button id="btn-close-help" class="text-slate-400 hover:text-white p-1">✕</button>
+                </div>
+                <ol class="list-decimal list-inside space-y-1 text-slate-400 leading-relaxed">
+                    <li>Otwórz tę stronę w <strong class="text-slate-200">Google Chrome</strong> na Androidzie (przez HTTPS).</li>
+                    <li>Kliknij ikonę menu <strong class="text-slate-200">⋮</strong> w prawym górnym rogu.</li>
+                    <li>Wybierz <strong class="text-emerald-400">„Zainstaluj aplikację”</strong> lub <strong class="text-emerald-400">„Dodaj do ekranu głównego”</strong>.</li>
+                </ol>
+            </div>
+        </div>
+    </header>
+
+    <!-- ========================================================= -->
+    <!-- GŁÓWNA ZAWARTOŚĆ APLIKACJI                                -->
+    <!-- ========================================================= -->
+    <main class="flex-1 w-full max-w-lg mx-auto px-4 pt-5 pb-safe">
+
+        <!-- ===================================================== -->
+        <!-- WIDOK 1: SKANER                                       -->
+        <!-- ===================================================== -->
+        <section id="view-scanner" class="space-y-5">
+
+            <!-- Panel wyszukiwania i aparatu -->
+            <div class="bg-surface-900 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xl space-y-4">
+                <div>
+                    <label for="game-title-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                        Wpisz tytuł gry
+                    </label>
+                    <div class="flex gap-2">
+                        <div class="relative flex-1">
+                            <input
+                                id="game-title-input"
+                                type="text"
+                                placeholder="np. Wiedźmin 3, Elden Ring..."
+                                autocomplete="off"
+                                class="w-full bg-surface-950 border border-slate-700/80 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 rounded-2xl pl-4 pr-10 py-3 text-sm text-white placeholder-slate-500 outline-none transition"
+                            >
+                            <button id="btn-clear-input" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 p-1" aria-label="Wyczyść">
+                                ✕
+                            </button>
+                        </div>
+                        <button id="btn-search-text" class="px-5 py-3 rounded-2xl bg-violet-600 hover:bg-violet-500 active:scale-95 text-white font-semibold text-sm shadow-lg shadow-violet-600/25 transition flex items-center justify-center gap-1.5 shrink-0">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                            </svg>
+                            Szukaj
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Separator -->
+                <div class="flex items-center gap-3">
+                    <div class="h-px flex-1 bg-slate-800"></div>
+                    <span class="text-[11px] font-semibold uppercase tracking-widest text-slate-500">lub zeskanuj okładkę</span>
+                    <div class="h-px flex-1 bg-slate-800"></div>
+                </div>
+
+                <!-- Ukryte inputy dla aparatu i galerii -->
+                <input id="input-camera" type="file" accept="image/*" capture="environment" class="hidden">
+                <input id="input-gallery" type="file" accept="image/*" class="hidden">
+
+                <!-- Przyciski aparatu i galerii -->
+                <div class="space-y-2.5">
+                    <button id="btn-camera" class="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-violet-600 via-indigo-600 to-emerald-600 hover:brightness-110 active:scale-[0.98] text-white font-bold text-base shadow-lg shadow-violet-700/25 transition flex items-center justify-center gap-3">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                        Zrób zdjęcie okładki
+                    </button>
+
+                    <button id="btn-gallery" class="w-full py-3 px-4 rounded-2xl bg-surface-800 hover:bg-surface-700 active:scale-[0.98] border border-slate-700/80 text-slate-200 font-medium text-sm transition flex items-center justify-center gap-2">
+                        <svg class="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                        </svg>
+                        Wybierz z galerii
+                    </button>
+                </div>
+            </div>
+
+            <!-- Ekran ładowania rozpoznawania gry -->
+            <div id="loading-card" class="hidden bg-surface-900 border border-slate-800 rounded-3xl p-6 text-center space-y-4 animate-enter">
+                <div id="loading-preview-wrapper" class="hidden relative w-36 h-48 mx-auto rounded-2xl overflow-hidden border-2 border-violet-500/60 shadow-lg shadow-violet-600/20">
+                    <img id="loading-preview-img" src="" alt="Podgląd okładki" class="w-full h-full object-cover">
+                    <div class="absolute inset-x-0 top-0 h-1/3 bg-gradient-to-b from-transparent via-emerald-400/50 to-transparent animate-scan"></div>
+                </div>
+
+                <div class="flex flex-col items-center gap-2">
+                    <div class="w-8 h-8 border-4 border-violet-500/30 border-t-emerald-400 rounded-full animate-spin"></div>
+                    <p id="loading-text" class="text-sm font-semibold text-white">Analizuję okładkę gry...</p>
+                    <p class="text-xs text-slate-400">Rozpoznawanie tytułu i pobieranie informacji</p>
+                </div>
+            </div>
+
+            <!-- Komunikat błędu -->
+            <div id="error-card" class="hidden bg-rose-950/40 border border-rose-500/40 rounded-3xl p-5 animate-enter">
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </div>
+                    <div class="space-y-1 flex-1">
+                        <h3 class="text-sm font-bold text-rose-200">Nie udało się rozpoznać gry</h3>
+                        <p id="error-message" class="text-xs text-rose-300/90 leading-relaxed"></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Karta wyniku gry -->
+            <div id="result-container" class="hidden animate-enter"></div>
+
+            <!-- Szybkie podpowiedzi -->
+            <div id="scanner-empty-hint" class="text-center py-3 space-y-3">
+                <p class="text-xs text-slate-500 font-medium">Wypróbuj szybkie wyszukiwanie:</p>
+                <div class="flex flex-wrap justify-center gap-2">
+                    <button class="quick-search-chip px-3.5 py-1.5 rounded-full bg-surface-900 hover:bg-surface-800 border border-slate-800 text-xs text-slate-300 transition active:scale-95">Wiedźmin 3: Dziki Gon</button>
+                    <button class="quick-search-chip px-3.5 py-1.5 rounded-full bg-surface-900 hover:bg-surface-800 border border-slate-800 text-xs text-slate-300 transition active:scale-95">Cyberpunk 2077</button>
+                    <button class="quick-search-chip px-3.5 py-1.5 rounded-full bg-surface-900 hover:bg-surface-800 border border-slate-800 text-xs text-slate-300 transition active:scale-95">Red Dead Redemption 2</button>
+                    <button class="quick-search-chip px-3.5 py-1.5 rounded-full bg-surface-900 hover:bg-surface-800 border border-slate-800 text-xs text-slate-300 transition active:scale-95">Elden Ring</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================================================== -->
+        <!-- WIDOK 2: MOJA KOLEKCJA                                -->
+        <!-- ===================================================== -->
+        <section id="view-collection" class="hidden space-y-4 animate-enter">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-extrabold text-white">Moja kolekcja</h2>
+                    <p class="text-xs text-slate-400">Zapisane gry w pamięci tego urządzenia</p>
+                </div>
+                <span id="collection-count-label" class="px-3 py-1 rounded-full bg-violet-500/15 border border-violet-500/30 text-violet-300 text-xs font-bold">
+                    0 gier
+                </span>
+            </div>
+
+            <!-- Lista zapisanych gier -->
+            <div id="collection-list" class="space-y-3"></div>
+
+            <!-- Pusty stan kolekcji -->
+            <div id="collection-empty" class="hidden bg-surface-900 border border-slate-800 rounded-3xl p-8 text-center space-y-3">
+                <div class="w-14 h-14 mx-auto rounded-2xl bg-surface-800 flex items-center justify-center text-slate-500">
+                    <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+                    </svg>
+                </div>
+                <h3 class="text-base font-bold text-white">Twoja kolekcja jest pusta</h3>
+                <p class="text-xs text-slate-400 max-w-xs mx-auto leading-relaxed">
+                    Zeskanuj okładkę lub wyszukaj grę w zakładce Skaner, a następnie kliknij „Dodaj do kolekcji”.
+                </p>
+                <button id="btn-go-scanner" class="mt-2 px-5 py-2.5 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition active:scale-95">
+                    Przejdź do skanera
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- MODAL USTAWIEŃ (KLUCZ API, AUTO OKŁADKA AI, TRYB DEMO)    -->
+    <!-- ========================================================= -->
+    <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-surface-950 border-t sm:border border-slate-800 rounded-t-3xl sm:rounded-3xl p-5 space-y-5 animate-enter">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-lg font-extrabold text-white">Ustawienia</h2>
+                    <p class="text-xs text-slate-400">Konfiguracja Gemini API i generowania okładek</p>
+                </div>
+                <button id="btn-close-settings" class="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-slate-300 transition">
+                    ✕
+                </button>
+            </div>
+
+            <!-- Przełącznik: Automatyczne generowanie okładki AI -->
+            <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-4">
+                <div class="space-y-0.5">
+                    <div class="text-sm font-bold text-white">Automatycznie generuj okładkę AI</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        Po zeskanowaniu lub wyszukaniu gry automatycznie tworzy czystą, pionową okładkę AI.
+                    </p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input type="checkbox" id="toggle-auto-cover" class="sr-only peer" checked>
+                    <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                </label>
+            </div>
+
+            <!-- Przełącznik: Tryb Demonstracyjny -->
+            <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-4">
+                <div class="space-y-0.5">
+                    <div class="text-sm font-bold text-white">Tryb demonstracyjny</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        Pozwala przetestować aplikację bez klucza API na wbudowanych grach (Wiedźmin 3, Cyberpunk 2077, RDR2, Elden Ring).
+                    </p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input type="checkbox" id="toggle-demo-mode" class="sr-only peer">
+                    <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
+                </label>
+            </div>
+
+            <!-- Pole na klucz Gemini API -->
+            <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div>
+                    <label for="input-api-key" class="block text-sm font-bold text-white">Klucz Gemini API</label>
+                    <p class="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                        Wymagany, gdy uruchamiasz aplikację na własnym hostingu (np. GitHub Pages / Netlify). Zapisywany lokalnie tylko w Twojej przeglądarce.
+                    </p>
+                </div>
+                <div class="flex gap-2">
+                    <input
+                        id="input-api-key"
+                        type="password"
+                        placeholder="Wklej klucz AIzaSy..."
+                        autocomplete="off"
+                        class="flex-1 bg-surface-950 border border-slate-700/80 focus:border-violet-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none"
+                    >
+                    <button id="btn-toggle-key-vis" class="px-3 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700 text-xs text-slate-300 font-medium">
+                        Pokaż
+                    </button>
+                </div>
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-xs font-semibold text-violet-400 hover:text-violet-300">
+                    Uzyskaj darmowy klucz w Google AI Studio ↗
+                </a>
+            </div>
+
+            <button id="btn-save-settings" class="w-full py-3.5 rounded-2xl bg-violet-600 hover:bg-violet-500 active:scale-[0.98] text-white font-bold text-sm shadow-lg shadow-violet-600/25 transition">
+                Zapisz ustawienia
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL SZCZEGÓŁÓW GRY Z KOLEKCJI                           -->
+    <!-- ========================================================= -->
+    <div id="detail-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-surface-950 border-t sm:border border-slate-800 rounded-t-3xl sm:rounded-3xl p-4 sm:p-5 space-y-3 animate-enter">
+            <div class="flex items-center justify-between pb-1">
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Szczegóły z kolekcji</span>
+                <button id="btn-close-modal" class="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-slate-300 transition">
+                    ✕
+                </button>
+            </div>
+            <div id="detail-modal-content"></div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- POWIADOMIENIE TOAST                                       -->
+    <!-- ========================================================= -->
+    <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 translate-y-[-8px]">
+        <div class="px-4 py-2.5 rounded-2xl bg-surface-800 border border-slate-700 text-xs font-semibold text-white shadow-2xl flex items-center gap-2 whitespace-nowrap">
+            <span id="toast-text"></span>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- DOLNY PASEK NAWIGACJI (BOTTOM NAVIGATION BAR)             -->
+    <!-- ========================================================= -->
+    <nav class="fixed bottom-0 inset-x-0 z-40 bg-surface-950/90 backdrop-blur-xl border-t border-slate-800/90 bottom-nav-safe">
+        <div class="max-w-lg mx-auto grid grid-cols-2 h-16 px-4">
+            <button id="nav-scanner" class="flex flex-col items-center justify-center gap-1 text-violet-400 transition">
+                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+                <span class="text-[11px] font-semibold">Skaner</span>
+            </button>
+
+            <button id="nav-collection" class="relative flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-200 transition">
+                <div class="relative">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+                    </svg>
+                    <span id="nav-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-surface-950 text-[10px] font-extrabold flex items-center justify-center">
+                        0
+                    </span>
+                </div>
+                <span class="text-[11px] font-semibold">Kolekcja</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- ========================================================= -->
+    <!-- LOGIKA APLIKACJI (JAVASCRIPT)                             -->
+    <!-- ========================================================= -->
+    <script>
+        // =============================================================
+        // 1. KONFIGURACJA, MODELE I STAN APLIKACJI
+        // =============================================================
+        const TEXT_VISION_MODEL = "gemini-3-flash-preview";
+        const IMAGE_GEN_MODEL = "gemini-3.1-flash-image";
+
+        const STORAGE_KEYS = {
+            COLLECTION: "gamescanner_collection_v2",
+            SETTINGS: "gamescanner_settings_v2"
+        };
+
+        // Domyślne ustawienia (autoGenerateCover = true)
+        let settings = loadSettings();
+        let collection = loadCollection();
+        let currentGame = null;
+        let deferredInstallPrompt = null;
+        let toastTimeout = null;
+        let activeCoverGenToken = 0; // Zapobiega nadpisaniu okładki przez starsze żądanie
+
+        // Wbudowana baza dla Trybu Demonstracyjnego
+        const DEMO_GAMES = [
+            {
+                title: "Wiedźmin 3: Dziki Gon",
+                releaseYear: "2015",
+                developer: "CD PROJEKT RED",
+                platforms: ["PC", "PS5", "Xbox Series X/S", "Nintendo Switch"],
+                genres: ["RPG akcji", "Fantasy", "Otwarty świat"],
+                metacriticScore: "93/100",
+                playtime: "50-100 godz.",
+                pegi: "PEGI 18",
+                description: "Wciel się w Geralta z Rivii, zawodowego łowcę potworów, który przemierza rozdarty wojną kontynent w poszukiwaniu Ciri – Dziecka Niespodzianki ściganego przez upiorny Dziki Gon.",
+                accentFrom: "#1e293b",
+                accentTo: "#991b1b"
+            },
+            {
+                title: "Cyberpunk 2077",
+                releaseYear: "2020",
+                developer: "CD PROJEKT RED",
+                platforms: ["PC", "PS5", "Xbox Series X/S"],
+                genres: ["RPG akcji", "Sci-Fi", "Cyberpunk"],
+                metacriticScore: "86/100",
+                playtime: "25-60 godz.",
+                pegi: "PEGI 18",
+                description: "Futurystyczne Night City to metropolia obsesyjnie zafascynowana władzą i modyfikacjami ciała. Jako najemnik V walczysz o przetrwanie po nieudanym skoku na bezcenny biochip.",
+                accentFrom: "#ca8a04",
+                accentTo: "#0f172a"
+            },
+            {
+                title: "Red Dead Redemption 2",
+                releaseYear: "2018",
+                developer: "Rockstar Games",
+                platforms: ["PC", "PS4", "Xbox One"],
+                genres: ["Akcja", "Przygodowa", "Western"],
+                metacriticScore: "97/100",
+                playtime: "50-80 godz.",
+                pegi: "PEGI 18",
+                description: "Ameryka, rok 1899. Arthur Morgan i gang Van der Lindego muszą uciekać przed agentami federalnymi i łowcami nagród, walcząc o przetrwanie u schyłku ery Dzikiego Zachodu.",
+                accentFrom: "#991b1b",
+                accentTo: "#1c1917"
+            },
+            {
+                title: "Elden Ring",
+                releaseYear: "2022",
+                developer: "FromSoftware",
+                platforms: ["PC", "PS5", "Xbox Series X/S"],
+                genres: ["RPG akcji", "Soulslike", "Dark Fantasy"],
+                metacriticScore: "96/100",
+                playtime: "60-110 godz.",
+                pegi: "PEGI 16",
+                description: "Przemierzaj rozległe Ziemie Pomiędzy jako Zmatowiały, aby odnaleźć fragmenty rozbitego Eldeńskiego Kręgu i zasiąść na tronie jako nowy Eldeński Władca.",
+                accentFrom: "#854d0e",
+                accentTo: "#090d16"
+            }
+        ];
+
+        // Referencje do elementów DOM
+        const els = {
+            viewScanner: document.getElementById("view-scanner"),
+            viewCollection: document.getElementById("view-collection"),
+            navScanner: document.getElementById("nav-scanner"),
+            navCollection: document.getElementById("nav-collection"),
+            navBadge: document.getElementById("nav-badge"),
+            demoBadge: document.getElementById("demo-badge"),
+
+            titleInput: document.getElementById("game-title-input"),
+            btnClearInput: document.getElementById("btn-clear-input"),
+            btnSearchText: document.getElementById("btn-search-text"),
+            btnCamera: document.getElementById("btn-camera"),
+            btnGallery: document.getElementById("btn-gallery"),
+            inputCamera: document.getElementById("input-camera"),
+            inputGallery: document.getElementById("input-gallery"),
+
+            loadingCard: document.getElementById("loading-card"),
+            loadingPreviewWrapper: document.getElementById("loading-preview-wrapper"),
+            loadingPreviewImg: document.getElementById("loading-preview-img"),
+            loadingText: document.getElementById("loading-text"),
+
+            errorCard: document.getElementById("error-card"),
+            errorMessage: document.getElementById("error-message"),
+            resultContainer: document.getElementById("result-container"),
+            scannerEmptyHint: document.getElementById("scanner-empty-hint"),
+
+            collectionList: document.getElementById("collection-list"),
+            collectionEmpty: document.getElementById("collection-empty"),
+            collectionCountLabel: document.getElementById("collection-count-label"),
+            btnGoScanner: document.getElementById("btn-go-scanner"),
+
+            settingsModal: document.getElementById("settings-modal"),
+            btnOpenSettings: document.getElementById("btn-open-settings"),
+            btnCloseSettings: document.getElementById("btn-close-settings"),
+            btnSaveSettings: document.getElementById("btn-save-settings"),
+            toggleAutoCover: document.getElementById("toggle-auto-cover"),
+            toggleDemoMode: document.getElementById("toggle-demo-mode"),
+            inputApiKey: document.getElementById("input-api-key"),
+            btnToggleKeyVis: document.getElementById("btn-toggle-key-vis"),
+
+            detailModal: document.getElementById("detail-modal"),
+            detailModalContent: document.getElementById("detail-modal-content"),
+            btnCloseModal: document.getElementById("btn-close-modal"),
+
+            btnInstallPwa: document.getElementById("btn-install-pwa"),
+            btnPwaHelp: document.getElementById("btn-pwa-help"),
+            pwaHelpPanel: document.getElementById("pwa-help-panel"),
+            btnCloseHelp: document.getElementById("btn-close-help"),
+
+            toast: document.getElementById("toast"),
+            toastText: document.getElementById("toast-text"),
+        };
+
+        // =============================================================
+        // 2. DYNAMICZNY MANIFEST PWA
+        // =============================================================
+        function setupPWAManifest() {
+            try {
+                const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                    <defs>
+                        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stop-color="#7c3aed"/>
+                            <stop offset="100%" stop-color="#10b981"/>
+                        </linearGradient>
+                    </defs>
+                    <rect width="512" height="512" rx="112" fill="url(#g)"/>
+                    <path d="M160 192h192a48 48 0 0147 56l-15 88a48 48 0 01-47 40 40 40 0 01-33-18l-16-24a16 16 0 00-13-7h-38a16 16 0 00-13 7l-16 24a40 40 0 01-33 18 48 48 0 01-47-40l-15-88a48 48 0 0147-56z" fill="none" stroke="#ffffff" stroke-width="26" stroke-linejoin="round"/>
+                    <path d="M176 264h56M204 236v56" stroke="#ffffff" stroke-width="24" stroke-linecap="round"/>
+                    <circle cx="312" cy="248" r="14" fill="#ffffff"/>
+                    <circle cx="344" cy="280" r="14" fill="#ffffff"/>
+                </svg>`;
+                const iconUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgIcon);
+
+                const manifest = {
+                    name: "GameScanner — AI Skaner Gier",
+                    short_name: "GameScanner",
+                    description: "Skanuj okładki gier, sprawdzaj oceny i automatycznie generuj okładki AI.",
+                    start_url: ".",
+                    display: "standalone",
+                    orientation: "portrait",
+                    background_color: "#0b0f19",
+                    theme_color: "#0b0f19",
+                    icons: [
+                        { src: iconUrl, sizes: "192x192", type: "image/svg+xml", purpose: "any maskable" },
+                        { src: iconUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }
+                    ]
+                };
+
+                const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+                document.getElementById("pwa-manifest").setAttribute("href", URL.createObjectURL(blob));
+            } catch (err) {
+                console.warn("Błąd manifestu PWA:", err);
+            }
+        }
+
+        window.addEventListener("beforeinstallprompt", (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            els.btnInstallPwa.classList.remove("hidden");
+            els.btnInstallPwa.classList.add("flex");
+        });
+
+        els.btnInstallPwa.addEventListener("click", async () => {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            const { outcome } = await deferredInstallPrompt.userChoice;
+            if (outcome === "accepted") {
+                showToast("Instalowanie GameScanner...");
+                els.btnInstallPwa.classList.add("hidden");
+            }
+            deferredInstallPrompt = null;
+        });
+
+        // =============================================================
+        // 3. USTAWIENIA (LOCALSTORAGE)
+        // =============================================================
+        function loadSettings() {
+            const defaults = {
+                apiKey: "",
+                autoGenerateCover: true,
+                demoMode: false
+            };
+            try {
+                const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+                return raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+            } catch {
+                return defaults;
+            }
+        }
+
+        function saveSettings() {
+            try {
+                localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+            } catch (err) {
+                console.warn("Nie udało się zapisać ustawień:", err);
+            }
+            syncSettingsUI();
+        }
+
+        function syncSettingsUI() {
+            els.toggleAutoCover.checked = settings.autoGenerateCover;
+            els.toggleDemoMode.checked = settings.demoMode;
+            els.inputApiKey.value = settings.apiKey || "";
+
+            if (settings.demoMode) {
+                els.demoBadge.classList.remove("hidden");
+            } else {
+                els.demoBadge.classList.add("hidden");
+            }
+        }
+
+        function getActiveApiKey() {
+            // Jeśli użytkownik wpisał swój klucz, użyj go; w przeciwnym razie pusty string (środowisko Canvas dostarczy go w runtime)
+            return (settings.apiKey || "").trim();
+        }
+
+        // =============================================================
+        // 4. KOMUNIKACJA Z GEMINI API (ROZPOZNAWANIE + GENEROWANIE OKŁADKI)
+        // =============================================================
+        const GAME_RESPONSE_SCHEMA = {
+            type: "OBJECT",
+            properties: {
+                isGame: { type: "BOOLEAN" },
+                errorMessage: { type: "STRING" },
+                title: { type: "STRING" },
+                releaseYear: { type: "STRING" },
+                developer: { type: "STRING" },
+                platforms: { type: "ARRAY", items: { type: "STRING" } },
+                genres: { type: "ARRAY", items: { type: "STRING" } },
+                metacriticScore: { type: "STRING" },
+                playtime: { type: "STRING" },
+                pegi: { type: "STRING" },
+                description: { type: "STRING" }
+            },
+            required: ["isGame", "errorMessage", "title", "releaseYear", "developer", "platforms", "genres", "metacriticScore", "playtime", "pegi", "description"]
+        };
+
+        async function fetchWithBackoff(url, options, maxRetries = 4) {
+            let delay = 1000;
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                const response = await fetch(url, options);
+                if (response.ok) return response.json();
+                if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    delay *= 2;
+                    continue;
+                }
+                const errText = await response.text();
+                throw new Error(`Błąd API (${response.status}): ${errText}`);
+            }
+        }
+
+        async function queryGeminiForGame({ textQuery = null, imageBase64 = null, mimeType = "image/jpeg" }) {
+            const apiKey = getActiveApiKey();
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${TEXT_VISION_MODEL}:generateContent?key=${apiKey}`;
+
+            const systemPrompt = `Jesteś ekspertem od gier wideo w aplikacji GameScanner.
+Rozpoznaj grę wideo na podstawie zdjęcia okładki lub wpisanego tytułu i zwróć dokładne informacje wyłącznie po polsku w formacie JSON.
+Jeśli na zdjęciu NIE MA okładki ani widocznego tytułu gry (lub wpisany tekst nie jest grą), ustaw isGame na false i podaj krótki, przyjazny komunikat po polsku w errorMessage.`;
+
+            const parts = [];
+            if (imageBase64) {
+                parts.push({ text: "Rozpoznaj grę wideo z tej okładki i zwróć szczegółowe informacje po polsku." });
+                parts.push({ inlineData: { mimeType, data: imageBase64 } });
+            } else {
+                parts.push({ text: `Podaj szczegółowe informacje po polsku o grze wideo: "${textQuery}".` });
+            }
+
+            const payload = {
+                contents: [{ role: "user", parts }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: GAME_RESPONSE_SCHEMA
+                }
+            };
+
+            const result = await fetchWithBackoff(apiUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+
+            const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!text) throw new Error("Otrzymano pustą odpowiedź z serwera AI.");
+            return JSON.parse(text);
+        }
+
+        async function generateAICoverImage(game) {
+            // W trybie demo generujemy estetyczną, stylizowaną okładkę na Canvasie
+            if (settings.demoMode) {
+                await new Promise(r => setTimeout(r, 1200));
+                return createDemoCoverDataUrl(game);
+            }
+
+            const apiKey = getActiveApiKey();
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${IMAGE_GEN_MODEL}:generateContent?key=${apiKey}`;
+
+            const genresStr = (game.genres || []).join(", ") || "video game";
+            const prompt = `Clean, high-quality vertical video game box cover key art for the game "${game.title}" (${game.releaseYear}, genres: ${genresStr}). Dramatic cinematic illustration capturing the iconic atmosphere and style of the game, with the game title "${game.title}" cleanly and legibly displayed as official cover typography. No console plastic box, no PS5/Xbox logos, no PEGI ratings, no price stickers, pure full-bleed cover artwork.`;
+
+            const payload = {
+                contents: [{
+                    role: "user",
+                    parts: [{ text: prompt }]
+                }],
+                generationConfig: {
+                    responseModalities: ["IMAGE"],
+                    imageConfig: { aspectRatio: "3:4" }
+                }
+            };
+
+            const result = await fetchWithBackoff(apiUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+
+            const part = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+            if (!part || !part.inlineData?.data) {
+                throw new Error("Model nie zwrócił obrazu okładki.");
+            }
+
+            const rawDataUrl = `data:${part.inlineData.mimeType || "image/png"};base64,${part.inlineData.data}`;
+            // Kompresja wygenerowanej okładki, aby zmieściła się lekko w localStorage
+            return await compressDataUrl(rawDataUrl, 480, 0.82);
+        }
+
+        // Stylizowana okładka generowana lokalnie dla Trybu Demo
+        function createDemoCoverDataUrl(game) {
+            const canvas = document.createElement("canvas");
+            canvas.width = 450;
+            canvas.height = 600;
+            const ctx = canvas.getContext("2d");
+
+            const grad = ctx.createLinearGradient(0, 0, 450, 600);
+            grad.addColorStop(0, game.accentFrom || "#312e81");
+            grad.addColorStop(1, game.accentTo || "#0f172a");
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 450, 600);
+
+            // Dekoracyjne kręgi świetlne
+            ctx.fillStyle = "rgba(255,255,255,0.06)";
+            ctx.beginPath();
+            ctx.arc(360, 120, 150, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = "rgba(16,185,129,0.12)";
+            ctx.beginPath();
+            ctx.arc(90, 480, 130, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Ramka wewnętrzna
+            ctx.strokeStyle = "rgba(255,255,255,0.18)";
+            ctx.lineWidth = 3;
+            ctx.strokeRect(24, 24, 402, 552);
+
+            // Etykieta DEMO AI
+            ctx.fillStyle = "rgba(255,255,255,0.75)";
+            ctx.font = "bold 14px Inter, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("OKŁADKA AI • TRYB DEMO", 225, 68);
+
+            // Tytuł gry (zawijany)
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "800 34px Inter, sans-serif";
+            const words = game.title.split(" ");
+            let line = "";
+            let y = 285;
+            for (const w of words) {
+                const test = line ? line + " " + w : w;
+                if (ctx.measureText(test).width > 360) {
+                    ctx.fillText(line, 225, y);
+                    line = w;
+                    y += 44;
+                } else {
+                    line = test;
+                }
+            }
+            if (line) ctx.fillText(line, 225, y);
+
+            // Rok i studio
+            ctx.fillStyle = "rgba(226,232,240,0.85)";
+            ctx.font = "600 18px Inter, sans-serif";
+            ctx.fillText(`${game.releaseYear} • ${game.developer}`, 225, 520);
+
+            return canvas.toDataURL("image/jpeg", 0.85);
+        }
+
+        // =============================================================
+        // 5. KOMPRESJA OBRAZÓW (APARAT + OKŁADKI AI)
+        // =============================================================
+        function resizeImageFile(file, maxDimension = 1024, quality = 0.82) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = () => reject(new Error("Nie udało się odczytać zdjęcia."));
+                reader.onload = async (e) => {
+                    try {
+                        const fullDataUrl = await compressDataUrl(e.target.result, maxDimension, quality);
+                        const thumbDataUrl = await compressDataUrl(e.target.result, 360, 0.72);
+                        resolve({
+                            base64: fullDataUrl.split(",")[1],
+                            dataUrl: fullDataUrl,
+                            thumbnailDataUrl: thumbDataUrl
+                        });
+                    } catch (err) {
+                        reject(err);
+                    }
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function compressDataUrl(dataUrl, maxDimension = 480, quality = 0.82) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onerror = () => reject(new Error("Nieprawidłowy format obrazu."));
+                img.onload = () => {
+                    let { width, height } = img;
+                    if (width > maxDimension || height > maxDimension) {
+                        if (width > height) {
+                            height = Math.round((height * maxDimension) / width);
+                            width = maxDimension;
+                        } else {
+                            width = Math.round((width * maxDimension) / height);
+                            height = maxDimension;
+                        }
+                    }
+                    const canvas = document.createElement("canvas");
+                    canvas.width = width;
+                    canvas.height = height;
+                    canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+                    resolve(canvas.toDataURL("image/jpeg", quality));
+                };
+                img.src = dataUrl;
+            });
+        }
+
+        // =============================================================
+        // 6. OBSŁUGA WYSZUKIWANIA, SKANOWANIA I AUTO-OKŁADKI AI
+        // =============================================================
+        async function handleTextSearch(customTitle = null) {
+            const query = (customTitle !== null ? customTitle : els.titleInput.value).trim();
+            if (!query) {
+                showToast("Wpisz tytuł gry, aby wyszukać");
+                els.titleInput.focus();
+                return;
+            }
+            if (customTitle !== null) {
+                els.titleInput.value = customTitle;
+                toggleClearButton();
+            }
+
+            setLoadingState(true, `Szukam informacji o „${query}”...`, null);
+
+            try {
+                let data;
+                if (settings.demoMode) {
+                    await new Promise(r => setTimeout(r, 650));
+                    data = findDemoGame(query);
+                } else {
+                    data = await queryGeminiForGame({ textQuery: query });
+                }
+                handleApiResult(data, null);
+            } catch (err) {
+                console.error(err);
+                showError("Nie udało się pobrać danych. Sprawdź klucz API w ustawieniach (⚙️) lub włącz Tryb demonstracyjny.");
+            } finally {
+                setLoadingState(false);
+            }
+        }
+
+        async function handleImageSelected(file) {
+            if (!file) return;
+            try {
+                const { base64, dataUrl, thumbnailDataUrl } = await resizeImageFile(file);
+                setLoadingState(true, "Analizuję zdjęcie okładki...", dataUrl);
+
+                let data;
+                if (settings.demoMode) {
+                    await new Promise(r => setTimeout(r, 900));
+                    // W trybie demo zwracamy przykładową grę po zeskanowaniu
+                    const randomDemo = DEMO_GAMES[Math.floor(Math.random() * DEMO_GAMES.length)];
+                    data = { isGame: true, errorMessage: "", ...randomDemo };
+                } else {
+                    data = await queryGeminiForGame({ imageBase64: base64, mimeType: "image/jpeg" });
+                }
+                handleApiResult(data, thumbnailDataUrl);
+            } catch (err) {
+                console.error(err);
+                showError("Nie udało się przeanalizować zdjęcia. Sprawdź klucz API w ustawieniach (⚙️) lub włącz Tryb demonstracyjny.");
+            } finally {
+                setLoadingState(false);
+                els.inputCamera.value = "";
+                els.inputGallery.value = "";
+            }
+        }
+
+        function findDemoGame(query) {
+            const q = query.toLowerCase();
+            const found = DEMO_GAMES.find(g => g.title.toLowerCase().includes(q) || q.includes(g.title.toLowerCase().split(":")[0]));
+            if (found) return { isGame: true, errorMessage: "", ...found };
+            // Domyślny fallback w trybie demo dla dowolnego wpisanego tytułu
+            return {
+                isGame: true,
+                errorMessage: "",
+                title: query,
+                releaseYear: "2024",
+                developer: "Demo Studio",
+                platforms: ["PC", "PS5", "Xbox Series X/S"],
+                genres: ["Akcja", "Przygodowa"],
+                metacriticScore: "88/100",
+                playtime: "20-30 godz.",
+                pegi: "PEGI 16",
+                description: `Przykładowy opis gry „${query}” wygenerowany w Trybie Demonstracyjnym. Wyłącz tryb demo i dodaj klucz Gemini API w ustawieniach, aby pobierać prawdziwe dane dla każdego tytułu.`
+            };
+        }
+
+        function handleApiResult(data, scannedPhotoDataUrl) {
+            if (!data.isGame) {
+                showError(data.errorMessage || "Na tym zdjęciu nie rozpoznano gry wideo. Spróbuj ponownie.");
+                return;
+            }
+
+            // Zwiększ token, aby anulować ewentualne poprzednie generowanie okładki w tle
+            activeCoverGenToken++;
+            const shouldAutoGen = settings.autoGenerateCover;
+
+            currentGame = {
+                id: normalizeId(data.title),
+                title: data.title,
+                releaseYear: data.releaseYear || "Brak danych",
+                developer: data.developer || "Nieznane studio",
+                platforms: Array.isArray(data.platforms) ? data.platforms : [],
+                genres: Array.isArray(data.genres) ? data.genres : [],
+                metacriticScore: data.metacriticScore || "Brak oceny",
+                playtime: data.playtime || "Brak danych",
+                pegi: data.pegi || "Brak",
+                description: data.description || "",
+                scannedPhoto: scannedPhotoDataUrl || null,
+                aiCover: null,
+                activeCoverMode: shouldAutoGen ? "ai" : (scannedPhotoDataUrl ? "photo" : "ai"),
+                isGeneratingCover: shouldAutoGen,
+                accentFrom: data.accentFrom,
+                accentTo: data.accentTo,
+                savedAt: Date.now()
+            };
+
+            els.errorCard.classList.add("hidden");
+            els.scannerEmptyHint.classList.add("hidden");
+            renderCurrentResultCard();
+
+            // AUTOMATYCZNE generowanie okładki AI w tle natychmiast po rozpoznaniu gry
+            if (shouldAutoGen) {
+                triggerCoverGeneration(currentGame, activeCoverGenToken);
+            }
+        }
+
+        async function triggerCoverGeneration(game, token) {
+            game.isGeneratingCover = true;
+            game.activeCoverMode = "ai";
+            renderCurrentResultCard();
+
+            try {
+                const coverUrl = await generateAICoverImage(game);
+                // Sprawdź, czy użytkownik nie zeskanował w międzyczasie innej gry
+                if (token !== activeCoverGenToken) return;
+
+                game.aiCover = coverUrl;
+                game.isGeneratingCover = false;
+                game.activeCoverMode = "ai";
+
+                // Jeśli gra jest już zapisana w kolekcji, zaktualizuj jej okładkę również w kolekcji
+                updateSavedGameCoverIfExists(game);
+                renderCurrentResultCard();
+            } catch (err) {
+                if (token !== activeCoverGenToken) return;
+                console.error("Błąd generowania okładki AI:", err);
+                game.isGeneratingCover = false;
+                if (game.scannedPhoto) {
+                    game.activeCoverMode = "photo";
+                }
+                renderCurrentResultCard();
+                showToast("Nie udało się wygenerować okładki AI");
+            }
+        }
+
+        function updateSavedGameCoverIfExists(game) {
+            const idx = collection.findIndex(g => g.id === game.id);
+            if (idx !== -1) {
+                collection[idx].aiCover = game.aiCover;
+                collection[idx].activeCoverMode = game.activeCoverMode;
+                saveCollection();
+                renderCollectionView();
+            }
+        }
+
+        // =============================================================
+        // 7. RENDEROWANIE KARTY GRY I KOLEKCJI
+        // =============================================================
+        function renderCurrentResultCard() {
+            if (!currentGame) return;
+            els.resultContainer.innerHTML = renderGameCardHTML(currentGame, { allowCoverActions: true });
+            els.resultContainer.classList.remove("hidden");
+            attachCardEvents(els.resultContainer, currentGame, { allowCoverActions: true });
+        }
+
+        function getDisplayedCoverUrl(game) {
+            if (game.activeCoverMode === "photo" && game.scannedPhoto) return game.scannedPhoto;
+            if (game.aiCover) return game.aiCover;
+            if (game.scannedPhoto) return game.scannedPhoto;
+            return null;
+        }
+
+        function renderGameCardHTML(game, { allowCoverActions = false } = {}) {
+            const saved = isInCollection(game.id);
+            const scoreBadgeClass = getScoreColorClass(game.metacriticScore);
+            const hasBothCovers = Boolean(game.aiCover && game.scannedPhoto);
+
+            // Sekcja okładki (Shimmer / Obraz AI / Zdjęcie użytkownika / Placeholder)
+            let coverInnerHtml = "";
+            if (game.isGeneratingCover && game.activeCoverMode === "ai") {
+                coverInnerHtml = `
+                    <div class="w-full h-full cover-shimmer flex flex-col items-center justify-center p-3 text-center gap-2">
+                        <div class="w-7 h-7 border-3 border-violet-400/30 border-t-emerald-400 rounded-full animate-spin"></div>
+                        <span class="text-[11px] font-bold text-white leading-tight drop-shadow">Generowanie okładki AI...</span>
+                    </div>
+                `;
+            } else {
+                const imgUrl = getDisplayedCoverUrl(game);
+                if (imgUrl) {
+                    const badgeLabel = (game.activeCoverMode === "photo" && game.scannedPhoto) ? "Moje zdjęcie" : "Okładka AI";
+                    coverInnerHtml = `
+                        <img src="${imgUrl}" alt="${escapeHtml(game.title)}" class="w-full h-full object-cover">
+                        <span class="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-black/70 backdrop-blur-sm text-[10px] font-semibold text-white">
+                            ${badgeLabel}
+                        </span>
+                    `;
+                } else {
+                    coverInnerHtml = `
+                        <div class="w-full h-full bg-gradient-to-br from-violet-900/60 via-surface-800 to-emerald-900/50 flex flex-col items-center justify-center p-3 text-center">
+                            <svg class="w-9 h-9 text-violet-300/80 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 10h.01M18 12h.01M6 11h4M8 9v4M5.5 6.5h13a3 3 0 012.95 3.53l-.92 5.5A3 3 0 0117.57 18a2.5 2.5 0 01-2.08-1.11l-.99-1.49a1 1 0 00-.83-.45h-3.34a1 1 0 00-.83.45l-.99 1.49A2.5 2.5 0 016.43 18a3 3 0 01-2.96-2.47l-.92-5.5A3 3 0 015.5 6.5z"/>
+                            </svg>
+                            <span class="text-[10px] font-semibold text-slate-300 leading-tight line-clamp-2">${escapeHtml(game.title)}</span>
+                        </div>
+                    `;
+                }
+            }
+
+            // Przyciski przełączania okładki i ponownego generowania
+            const coverControlsHtml = allowCoverActions ? `
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                    ${hasBothCovers ? `
+                        <div class="inline-flex rounded-xl bg-surface-950 p-1 border border-slate-800">
+                            <button class="btn-cover-mode px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${game.activeCoverMode === "ai" ? "bg-violet-600 text-white" : "text-slate-400 hover:text-white"}" data-mode="ai">
+                                Okładka AI
+                            </button>
+                            <button class="btn-cover-mode px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${game.activeCoverMode === "photo" ? "bg-violet-600 text-white" : "text-slate-400 hover:text-white"}" data-mode="photo">
+                                Moje zdjęcie
+                            </button>
+                        </div>
+                    ` : ""}
+                    <button class="btn-regen-cover px-3 py-1.5 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700/80 text-[11px] font-semibold text-emerald-300 transition active:scale-95 disabled:opacity-50 flex items-center gap-1.5" ${game.isGeneratingCover ? "disabled" : ""}>
+                        <svg class="w-3.5 h-3.5 ${game.isGeneratingCover ? "animate-spin" : ""}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                        </svg>
+                        ${game.aiCover ? "Wygeneruj ponownie" : "Generuj okładkę AI"}
+                    </button>
+                </div>
+            ` : "";
+
+            const platformsHtml = (game.platforms || []).map(p =>
+                `<span class="px-2.5 py-1 rounded-lg bg-surface-800 border border-slate-700/80 text-[11px] font-medium text-slate-200">${escapeHtml(p)}</span>`
+            ).join("");
+
+            const genresHtml = (game.genres || []).map(g =>
+                `<span class="px-2.5 py-1 rounded-lg bg-violet-500/15 border border-violet-500/30 text-[11px] font-medium text-violet-300">${escapeHtml(g)}</span>`
+            ).join("");
+
+            return `
+                <article class="bg-surface-900 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-2xl space-y-5">
+                    <!-- Nagłówek karty z pionową okładką 3:4 -->
+                    <div class="flex gap-4 items-start">
+                        <div class="relative w-28 sm:w-32 aspect-[3/4] rounded-2xl overflow-hidden border border-slate-700/80 shadow-lg shrink-0 bg-surface-950">
+                            ${coverInnerHtml}
+                        </div>
+                        <div class="flex-1 min-w-0 space-y-1.5">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="px-2 py-0.5 rounded-md bg-slate-800 text-[11px] font-bold text-slate-300">${escapeHtml(game.releaseYear)}</span>
+                                <span class="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-300">${escapeHtml(game.pegi)}</span>
+                            </div>
+                            <h2 class="text-lg sm:text-xl font-extrabold text-white leading-snug break-words">
+                                ${escapeHtml(game.title)}
+                            </h2>
+                            <p class="text-xs font-medium text-slate-400">
+                                Studio: <span class="text-slate-200">${escapeHtml(game.developer)}</span>
+                            </p>
+                            ${coverControlsHtml}
+                        </div>
+                    </div>
+
+                    <!-- Statystyki -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="bg-surface-950/80 border border-slate-800 rounded-2xl p-3 flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl ${scoreBadgeClass} flex items-center justify-center font-extrabold text-xs shrink-0">
+                                ★
+                            </div>
+                            <div class="min-w-0">
+                                <div class="text-[11px] text-slate-400 font-medium">Metacritic</div>
+                                <div class="text-sm font-extrabold text-white truncate">${escapeHtml(game.metacriticScore)}</div>
+                            </div>
+                        </div>
+                        <div class="bg-surface-950/80 border border-slate-800 rounded-2xl p-3 flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-violet-500/15 text-violet-400 border border-violet-500/30 flex items-center justify-center shrink-0">
+                                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="text-[11px] text-slate-400 font-medium">Czas przejścia</div>
+                                <div class="text-sm font-extrabold text-white truncate">${escapeHtml(game.playtime)}</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Opis fabuły -->
+                    <div class="space-y-1.5">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">O grze</h3>
+                        <p class="text-sm text-slate-200 leading-relaxed">
+                            ${escapeHtml(game.description)}
+                        </p>
+                    </div>
+
+                    <!-- Gatunki -->
+                    ${genresHtml ? `
+                    <div class="space-y-1.5">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Gatunek</h3>
+                        <div class="flex flex-wrap gap-1.5">${genresHtml}</div>
+                    </div>` : ""}
+
+                    <!-- Platformy -->
+                    ${platformsHtml ? `
+                    <div class="space-y-1.5">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Platformy</h3>
+                        <div class="flex flex-wrap gap-1.5">${platformsHtml}</div>
+                    </div>` : ""}
+
+                    <!-- Przycisk kolekcji -->
+                    <button class="btn-toggle-collection w-full py-3.5 px-4 rounded-2xl font-bold text-sm transition active:scale-[0.98] flex items-center justify-center gap-2 ${
+                        saved
+                            ? "bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300"
+                            : "bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/25"
+                    }">
+                        <svg class="w-5 h-5" fill="${saved ? "currentColor" : "none"}" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+                        </svg>
+                        <span>${saved ? "W kolekcji (kliknij, aby usunąć)" : "Dodaj do kolekcji"}</span>
+                    </button>
+                </article>
+            `;
+        }
+
+        function attachCardEvents(container, game, options = {}) {
+            const btnSave = container.querySelector(".btn-toggle-collection");
+            if (btnSave) {
+                btnSave.addEventListener("click", () => {
+                    toggleCollection(game);
+                    container.innerHTML = renderGameCardHTML(game, options);
+                    attachCardEvents(container, game, options);
+                });
+            }
+
+            container.querySelectorAll(".btn-cover-mode").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    game.activeCoverMode = btn.dataset.mode;
+                    container.innerHTML = renderGameCardHTML(game, options);
+                    attachCardEvents(container, game, options);
+                });
+            });
+
+            const btnRegen = container.querySelector(".btn-regen-cover");
+            if (btnRegen) {
+                btnRegen.addEventListener("click", () => {
+                    activeCoverGenToken++;
+                    triggerCoverGeneration(game, activeCoverGenToken);
+                });
+            }
+        }
+
+        function renderCollectionView() {
+            const count = collection.length;
+            els.collectionCountLabel.textContent = formatGameCount(count);
+
+            if (count > 0) {
+                els.navBadge.textContent = count > 99 ? "99+" : count;
+                els.navBadge.classList.remove("hidden");
+            } else {
+                els.navBadge.classList.add("hidden");
+            }
+
+            if (count === 0) {
+                els.collectionList.innerHTML = "";
+                els.collectionEmpty.classList.remove("hidden");
+                return;
+            }
+
+            els.collectionEmpty.classList.add("hidden");
+            els.collectionList.innerHTML = collection.map(game => {
+                const thumb = getDisplayedCoverUrl(game);
+                return `
+                    <div class="collection-item bg-surface-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-3 flex items-center gap-3.5 transition cursor-pointer" data-id="${escapeHtml(game.id)}">
+                        ${thumb
+                            ? `<img src="${thumb}" alt="${escapeHtml(game.title)}" class="w-12 h-16 rounded-xl object-cover border border-slate-700/80 shrink-0">`
+                            : `<div class="w-12 h-16 rounded-xl bg-gradient-to-br from-violet-900/60 to-emerald-900/50 border border-slate-700/70 flex items-center justify-center shrink-0">
+                                   <svg class="w-6 h-6 text-violet-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                       <path stroke-linecap="round" stroke-linejoin="round" d="M15 10h.01M18 12h.01M6 11h4M8 9v4M5.5 6.5h13a3 3 0 012.95 3.53l-.92 5.5A3 3 0 0117.57 18a2.5 2.5 0 01-2.08-1.11l-.99-1.49a1 1 0 00-.83-.45h-3.34a1 1 0 00-.83.45l-.99 1.49A2.5 2.5 0 016.43 18a3 3 0 01-2.96-2.47l-.92-5.5A3 3 0 015.5 6.5z"/>
+                                   </svg>
+                               </div>`
+                        }
+                        <div class="flex-1 min-w-0">
+                            <h3 class="text-sm font-bold text-white truncate">${escapeHtml(game.title)}</h3>
+                            <p class="text-xs text-slate-400 truncate">${escapeHtml(game.releaseYear)} • ${escapeHtml(game.developer)}</p>
+                            <div class="flex items-center gap-2 mt-1">
+                                <span class="text-[11px] font-bold text-emerald-400">★ ${escapeHtml(game.metacriticScore)}</span>
+                                <span class="text-[11px] text-slate-500">•</span>
+                                <span class="text-[11px] text-slate-400">${escapeHtml(game.playtime)}</span>
+                            </div>
+                        </div>
+                        <button class="btn-delete-item p-2.5 rounded-xl bg-surface-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition shrink-0" data-id="${escapeHtml(game.id)}" aria-label="Usuń z kolekcji">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                            </svg>
+                        </button>
+                    </div>
+                `;
+            }).join("");
+
+            els.collectionList.querySelectorAll(".collection-item").forEach(item => {
+                item.addEventListener("click", (e) => {
+                    if (e.target.closest(".btn-delete-item")) return;
+                    const game = collection.find(g => g.id === item.dataset.id);
+                    if (game) openDetailModal(game);
+                });
+            });
+
+            els.collectionList.querySelectorAll(".btn-delete-item").forEach(btn => {
+                btn.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    removeFromCollection(btn.dataset.id);
+                });
+            });
+        }
+
+        // =============================================================
+        // 8. ZARZĄDZANIE KOLEKCJĄ (LOCALSTORAGE)
+        // =============================================================
+        function loadCollection() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEYS.COLLECTION);
+                return raw ? JSON.parse(raw) : [];
+            } catch {
+                return [];
+            }
+        }
+
+        function saveCollection() {
+            try {
+                localStorage.setItem(STORAGE_KEYS.COLLECTION, JSON.stringify(collection));
+            } catch (err) {
+                console.warn("Limit localStorage:", err);
+                showToast("Pamięć przeglądarki jest prawie pełna");
+            }
+        }
+
+        function isInCollection(id) {
+            return collection.some(g => g.id === id);
+        }
+
+        function toggleCollection(game) {
+            if (isInCollection(game.id)) {
+                collection = collection.filter(g => g.id !== game.id);
+                showToast("Usunięto z kolekcji");
+            } else {
+                const clone = { ...game, isGeneratingCover: false };
+                collection.unshift(clone);
+                showToast("Dodano do kolekcji!");
+            }
+            saveCollection();
+            renderCollectionView();
+        }
+
+        function removeFromCollection(id) {
+            collection = collection.filter(g => g.id !== id);
+            saveCollection();
+            renderCollectionView();
+            showToast("Usunięto z kolekcji");
+            if (currentGame && currentGame.id === id && !els.resultContainer.classList.contains("hidden")) {
+                renderCurrentResultCard();
+            }
+        }
+
+        // =============================================================
+        // 9. NAWIGACJA, MODALE I POMOCNICZE FUNKCJE UI
+        // =============================================================
+        function switchTab(tab) {
+            if (tab === "scanner") {
+                els.viewScanner.classList.remove("hidden");
+                els.viewCollection.classList.add("hidden");
+                els.navScanner.classList.replace("text-slate-400", "text-violet-400");
+                els.navCollection.classList.replace("text-violet-400", "text-slate-400");
+            } else {
+                els.viewScanner.classList.add("hidden");
+                els.viewCollection.classList.remove("hidden");
+                els.navCollection.classList.replace("text-slate-400", "text-violet-400");
+                els.navScanner.classList.replace("text-violet-400", "text-slate-400");
+                renderCollectionView();
+            }
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+
+        function setLoadingState(isLoading, message = "", previewUrl = null) {
+            if (isLoading) {
+                els.loadingText.textContent = message;
+                if (previewUrl) {
+                    els.loadingPreviewImg.src = previewUrl;
+                    els.loadingPreviewWrapper.classList.remove("hidden");
+                } else {
+                    els.loadingPreviewWrapper.classList.add("hidden");
+                }
+                els.loadingCard.classList.remove("hidden");
+                els.errorCard.classList.add("hidden");
+                els.resultContainer.classList.add("hidden");
+                els.scannerEmptyHint.classList.add("hidden");
+            } else {
+                els.loadingCard.classList.add("hidden");
+            }
+        }
+
+        function showError(msg) {
+            els.errorMessage.textContent = msg;
+            els.errorCard.classList.remove("hidden");
+            els.resultContainer.classList.add("hidden");
+        }
+
+        function openDetailModal(game) {
+            els.detailModalContent.innerHTML = renderGameCardHTML(game, { allowCoverActions: false });
+            attachCardEvents(els.detailModalContent, game, { allowCoverActions: false });
+            els.detailModal.classList.remove("hidden");
+            document.body.style.overflow = "hidden";
+        }
+
+        function closeDetailModal() {
+            els.detailModal.classList.add("hidden");
+            document.body.style.overflow = "";
+        }
+
+        function openSettingsModal() {
+            syncSettingsUI();
+            els.settingsModal.classList.remove("hidden");
+            document.body.style.overflow = "hidden";
+        }
+
+        function closeSettingsModal() {
+            els.settingsModal.classList.add("hidden");
+            document.body.style.overflow = "";
+        }
+
+        function showToast(message) {
+            els.toastText.textContent = message;
+            els.toast.classList.remove("opacity-0", "translate-y-[-8px]");
+            els.toast.classList.add("opacity-100", "translate-y-0");
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                els.toast.classList.add("opacity-0", "translate-y-[-8px]");
+                els.toast.classList.remove("opacity-100", "translate-y-0");
+            }, 2400);
+        }
+
+        function toggleClearButton() {
+            els.btnClearInput.classList.toggle("hidden", els.titleInput.value.length === 0);
+        }
+
+        function normalizeId(str) {
+            return (str || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || String(Date.now());
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function getScoreColorClass(scoreStr) {
+            const match = String(scoreStr).match(/\d+/);
+            const num = match ? parseInt(match[0], 10) : 0;
+            if (num >= 80) return "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+            if (num >= 60) return "bg-amber-500/20 text-amber-400 border border-amber-500/30";
+            return "bg-slate-700/40 text-slate-300 border border-slate-600/40";
+        }
+
+        function formatGameCount(n) {
+            if (n === 1) return "1 gra";
+            if (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) return `${n} gry`;
+            return `${n} gier`;
+        }
+
+        // =============================================================
+        // 10. PODPIĘCIE ZDARZEŃ I START APLIKACJI
+        // =============================================================
+        els.navScanner.addEventListener("click", () => switchTab("scanner"));
+        els.navCollection.addEventListener("click", () => switchTab("collection"));
+        els.btnGoScanner.addEventListener("click", () => switchTab("scanner"));
+
+        els.btnSearchText.addEventListener("click", () => handleTextSearch());
+        els.titleInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+                els.titleInput.blur();
+                handleTextSearch();
+            }
+        });
+        els.titleInput.addEventListener("input", toggleClearButton);
+        els.btnClearInput.addEventListener("click", () => {
+            els.titleInput.value = "";
+            toggleClearButton();
+            els.titleInput.focus();
+        });
+
+        els.btnCamera.addEventListener("click", () => els.inputCamera.click());
+        els.btnGallery.addEventListener("click", () => els.inputGallery.click());
+        els.inputCamera.addEventListener("change", (e) => handleImageSelected(e.target.files[0]));
+        els.inputGallery.addEventListener("change", (e) => handleImageSelected(e.target.files[0]));
+
+        document.querySelectorAll(".quick-search-chip").forEach(chip => {
+            chip.addEventListener("click", () => handleTextSearch(chip.textContent.trim()));
+        });
+
+        els.btnPwaHelp.addEventListener("click", () => els.pwaHelpPanel.classList.toggle("hidden"));
+        els.btnCloseHelp.addEventListener("click", () => els.pwaHelpPanel.classList.add("hidden"));
+
+        // Ustawienia
+        els.btnOpenSettings.addEventListener("click", openSettingsModal);
+        els.btnCloseSettings.addEventListener("click", closeSettingsModal);
+        els.settingsModal.addEventListener("click", (e) => {
+            if (e.target === els.settingsModal) closeSettingsModal();
+        });
+        els.btnToggleKeyVis.addEventListener("click", () => {
+            const isPass = els.inputApiKey.type === "password";
+            els.inputApiKey.type = isPass ? "text" : "password";
+            els.btnToggleKeyVis.textContent = isPass ? "Ukryj" : "Pokaż";
+        });
+        els.btnSaveSettings.addEventListener("click", () => {
+            settings.autoGenerateCover = els.toggleAutoCover.checked;
+            settings.demoMode = els.toggleDemoMode.checked;
+            settings.apiKey = els.inputApiKey.value.trim();
+            saveSettings();
+            closeSettingsModal();
+            showToast("Ustawienia zapisane");
+        });
+
+        // Modal szczegółów kolekcji
+        els.btnCloseModal.addEventListener("click", closeDetailModal);
+        els.detailModal.addEventListener("click", (e) => {
+            if (e.target === els.detailModal) closeDetailModal();
+        });
+
+        // Inicjalizacja
+        setupPWAManifest();
+        syncSettingsUI();
+        renderCollectionView();
+    </script>
+</body>
+</html>
+```
